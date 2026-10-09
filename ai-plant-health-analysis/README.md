@@ -6,8 +6,8 @@ A small web app for home gardeners and farmers. Describe a plant and its symptom
 
 - Frontend: React, Vite, Axios, CSS
 - Navigation and icons: React Router DOM, Lucide React
-- Backend: FastAPI, Pydantic, Google Gen AI Python SDK, python-dotenv
-- No database or user accounts; the personal plant collection uses browser localStorage
+- Backend: FastAPI, Pydantic, Google Gen AI Python SDK, SQLAlchemy, PyMySQL, Alembic
+- Storage: MySQL for people, plants, and plant checks
 
 ## Project structure
 
@@ -29,7 +29,7 @@ ai-plant-health-analysis/
 │   │   ├── schemas/plant.py
 │   │   └── services/gemini_service.py
 │   ├── tests/test_plant.py
-│   ├── .env.example, requirements.txt
+│   ├── requirements.txt
 └── README.md
 ```
 
@@ -54,7 +54,16 @@ On macOS or Linux, use `source .venv/bin/activate`. Then:
 pip install -r requirements.txt
 ```
 
-Copy `.env.example` to `.env`. Replace `your_gemini_api_key_here` with your real Gemini API key. Keep `.env` private. `GEMINI_MODEL` defaults to `gemini-3.5-flash`, which supports structured output. Set `CORS_ORIGINS` to the comma-separated frontend origins you allow; the example allows local Vite only.
+Create `backend/.env` with `GEMINI_API_KEY=your_real_key` and `DATABASE_URL=mysql+pymysql://USER:PASSWORD@localhost:3306/plantation_db?charset=utf8mb4`. URL-encode special characters in the username or password. Keep `.env` private. `GEMINI_MODEL` defaults to `gemini-3.5-flash`. `CORS_ORIGINS` defaults to `http://localhost:5173`.
+
+With MySQL running and `plantation_db` already created, apply the schema from `backend`:
+
+```bash
+alembic upgrade head
+alembic current
+```
+
+`alembic current` should show `0002_optional_check_image (head)`. To verify the connection without adding records, run `python -c "from app.database import session_factory; from sqlalchemy import text; s=session_factory()(); print(s.execute(text('SELECT DATABASE()')).scalar()); s.close()"` from `backend`; it should print `plantation_db`. Never paste your `.env` or a full database URL into an issue or commit.
 
 ```bash
 uvicorn app.main:app --reload
@@ -78,7 +87,7 @@ Copy `frontend/.env.example` to `frontend/.env` if you need to change the backen
 
 `GET /health` returns `{"status":"ok"}`.
 
-`POST /api/analyze` accepts:
+`POST /api/analyze` accepts the fields below and an optional `plant_id` when checking a saved plant:
 
 ```json
 {
@@ -94,6 +103,7 @@ Copy `frontend/.env.example` to `frontend/.env` if you need to change the backen
 ```json
 {
   "plant_name": "Tomato",
+  "check_id": null,
   "plant_type": "Vegetable",
   "location": "Jaffna, Sri Lanka",
   "possible_issue": "Possible watering stress",
@@ -104,14 +114,20 @@ Copy `frontend/.env.example` to `frontend/.env` if you need to change the backen
 }
 ```
 
-The browser validates the form and sends it to FastAPI through Axios. Pydantic validates the request again. The backend sends a structured-output request to Gemini, validates its JSON response, and returns it to React. The Gemini key stays on the backend. Invalid inputs return HTTP 422; service failures return a safe HTTP 503 message.
+The browser validates the form and sends it to FastAPI through Axios. Pydantic validates the request again. The backend sends a structured-output request to Gemini, validates its JSON response, saves checks for selected plants in `plant_checks`, and returns the result to React. A text-only `/api/analyze` request without `plant_id` returns an unsaved analysis with `check_id: null`. The Gemini key stays on the backend. Invalid inputs return HTTP 422. Rate limits return 429, invalid upstream responses return 502, unavailable service errors return 503, and timeouts return 504, with safe messages.
+
+People and plants support `GET /api/people`, `POST /api/people`, `GET /api/people/{id}`, `PUT /api/people/{id}`, `DELETE /api/people/{id}` and the same routes under `/api/plants`. `GET /api/people/{id}` includes that person's plants; `GET /api/people/{id}/plants` lists them. New plants require a valid `person_id`; `GET /api/plants?person_id={id}` filters by owner. `GET /api/plants/{id}` includes check history in `checks`, and `GET /api/plants/{id}/checks` lists that history. A person with plants must have those plants reassigned before deletion. Deleting a plant preserves its historical checks as unassigned records.
+
+The Plant Check page sends a saved plant ID and either a problem description, a JPEG/PNG/WebP image (up to 10 MB), or both to `POST /api/plant-checks/analyze` as multipart form data. The backend rejects requests with neither input. Gemini receives only the inputs supplied. The structured result and description are stored in `plant_checks` under that plant ID; an uploaded image is stored in `backend/uploads/` and its filename in the nullable `image_path` column. `GET /api/plant-checks/{id}/image` serves saved check images for history. The existing text-only `POST /api/analyze` endpoint remains available for API compatibility. Historical checks can also be listed, read, updated, or deleted under `/api/plant-checks`.
 
 ## Website pages
 
 - `/`: home page with an overview and links to the other pages.
-- `/people`: add, search, edit, and delete names and email addresses in a browser-only people directory. Duplicate emails are rejected without regard to letter case.
-- `/my-plants`: add, view, edit, and delete a small personal plant collection saved in this browser's localStorage. These plants are not synced across devices.
-- `/plant-check`: the original AI analysis form and results. Choosing **Check Plant Health** from a saved plant fills its name, type, and location. You still enter symptoms and press **Analyze Plant** before an API request is sent.
+- `/people`: add, search, edit, and safely delete people; view each person's plant count and plants. Duplicate emails are rejected without regard to letter case.
+- `/my-plants`: add, view, edit, filter, and delete plants stored in MySQL. New plants require an owner; existing unassigned plants can be edited to assign one.
+- `/plant-check`: select a saved plant, describe symptoms or upload its image (or both), view the structured result, and inspect that plant's previous checks.
+
+Existing browser localStorage entries are left untouched. The pages now read MySQL, so previously saved browser-only entries need a separate import if you want them in the database.
 
 ## Test
 

@@ -1,19 +1,28 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Search, UsersRound } from 'lucide-react'
 import PersonForm from '../components/people/PersonForm.jsx'
 import PeopleTable from '../components/people/PeopleTable.jsx'
-import { isValidEmail, loadPeople, savePeople } from '../utils/peopleStorage.js'
+import { isValidEmail } from '../utils/peopleStorage.js'
+import { getApiError, peopleApi } from '../services/api.js'
 
 const emptyForm = { name: '', email: '' }
 
 export default function People() {
-  const [people, setPeople] = useState(loadPeople)
+  const [people, setPeople] = useState([])
   const [form, setForm] = useState(emptyForm)
   const [errors, setErrors] = useState({})
   const [editingId, setEditingId] = useState(null)
   const [pendingDeleteId, setPendingDeleteId] = useState(null)
+  const [viewedPersonId, setViewedPersonId] = useState(null)
+  const [personPlants, setPersonPlants] = useState([])
   const [query, setQuery] = useState('')
   const [notice, setNotice] = useState(null)
+
+  useEffect(() => {
+    let active = true
+    peopleApi.list().then(data => { if (active) setPeople(data) }).catch(error => { if (active) setNotice({ type: 'error', text: getApiError(error) }) })
+    return () => { active = false }
+  }, [])
 
   const search = query.trim().toLowerCase()
   const visiblePeople = people.filter(person =>
@@ -32,7 +41,7 @@ export default function People() {
     setErrors({})
   }
 
-  function submit(event) {
+  async function submit(event) {
     event.preventDefault()
     const name = form.name.trim()
     const email = form.email.trim()
@@ -46,16 +55,14 @@ export default function People() {
     setNotice(null)
     if (Object.keys(nextErrors).length) return
 
-    const nextPeople = editingId
-      ? people.map(person => person.id === editingId ? { ...person, name, email } : person)
-      : [{ id: window.crypto?.randomUUID?.() || `person-${Date.now()}-${Math.random().toString(36).slice(2)}`, name, email }, ...people]
-    if (!savePeople(nextPeople)) {
-      setNotice({ type: 'error', text: 'Your browser could not save this person. Please check storage settings and try again.' })
-      return
+    try {
+      const saved = editingId ? await peopleApi.update(editingId, { name, email }) : await peopleApi.create({ name, email })
+      setPeople(current => editingId ? current.map(person => person.id === editingId ? saved : person) : [saved, ...current])
+      resetForm()
+      setNotice({ type: 'success', text: editingId ? 'Person updated.' : 'Person added.' })
+    } catch (error) {
+      setNotice({ type: 'error', text: getApiError(error) })
     }
-    setPeople(nextPeople)
-    resetForm()
-    setNotice({ type: 'success', text: editingId ? 'Person updated.' : 'Person added.' })
   }
 
   function edit(person) {
@@ -66,16 +73,32 @@ export default function People() {
     document.getElementById('person-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
   }
 
-  function remove(id) {
-    const nextPeople = people.filter(person => person.id !== id)
-    if (!savePeople(nextPeople)) {
-      setNotice({ type: 'error', text: 'Your browser could not delete this person. Please try again.' })
+  async function remove(id) {
+    try {
+      await peopleApi.remove(id)
+      setPeople(current => current.filter(person => person.id !== id))
+      setPendingDeleteId(null)
+      if (viewedPersonId === id) setViewedPersonId(null)
+      if (editingId === id) resetForm()
+      setNotice({ type: 'success', text: 'Person deleted.' })
+    } catch (error) {
+      setNotice({ type: 'error', text: error.response?.status === 409 ? "Reassign this person's plants before deleting them." : getApiError(error) })
+    }
+  }
+
+  async function viewPlants(id) {
+    if (viewedPersonId === id) {
+      setViewedPersonId(null)
       return
     }
-    setPeople(nextPeople)
-    setPendingDeleteId(null)
-    if (editingId === id) resetForm()
-    setNotice({ type: 'success', text: 'Person deleted.' })
+    try {
+      const plants = await peopleApi.plants(id)
+      setPersonPlants(plants)
+      setViewedPersonId(id)
+      setNotice(null)
+    } catch (error) {
+      setNotice({ type: 'error', text: getApiError(error) })
+    }
   }
 
   return (
@@ -97,7 +120,7 @@ export default function People() {
             <span className="collection-count">{people.length} {people.length === 1 ? 'person' : 'people'}</span>
           </div>
           <div className="people-search"><Search size={18} aria-hidden="true" /><label className="sr-only" htmlFor="people-search">Search people</label><input id="people-search" type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder="Search by name or email..." /></div>
-          {people.length === 0 ? <div className="people-empty"><UsersRound size={38} aria-hidden="true" /><h3>No people added yet</h3><p>Use the form above to add your first person.</p></div> : visiblePeople.length === 0 ? <div className="people-empty"><Search size={34} aria-hidden="true" /><h3>No matches found</h3><p>Try a different name or email address.</p></div> : <PeopleTable people={visiblePeople} pendingDeleteId={pendingDeleteId} onEdit={edit} onDelete={setPendingDeleteId} onCancelDelete={() => setPendingDeleteId(null)} onConfirmDelete={remove} />}
+          {people.length === 0 ? <div className="people-empty"><UsersRound size={38} aria-hidden="true" /><h3>No people added yet</h3><p>Use the form above to add your first person.</p></div> : visiblePeople.length === 0 ? <div className="people-empty"><Search size={34} aria-hidden="true" /><h3>No matches found</h3><p>Try a different name or email address.</p></div> : <PeopleTable people={visiblePeople} pendingDeleteId={pendingDeleteId} viewedPersonId={viewedPersonId} personPlants={personPlants} onViewPlants={viewPlants} onEdit={edit} onDelete={setPendingDeleteId} onCancelDelete={() => setPendingDeleteId(null)} onConfirmDelete={remove} />}
         </section>
       </div>
     </main>

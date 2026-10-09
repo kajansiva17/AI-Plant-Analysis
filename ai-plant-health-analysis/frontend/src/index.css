@@ -196,7 +196,7 @@
 .people-table a { color: #247847; text-decoration: none; }
 .people-table a:hover { text-decoration: underline; }
 .people-table .person-name-cell { color: #21462f; font-weight: 800; }
-.person-actions, .person-delete-confirm { display: flex; align-items: center; gap: 7px; }
+.person-actions, .person-delete-confirm { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
 .person-actions button, .person-delete-confirm button { display: inline-flex; align-items: center; gap: 6px; border: 1px solid #dce9dc; border-radius: 8px; background: #fff; color: #477454; font-size: 12px; font-weight: 700; padding: 8px 10px; white-space: nowrap; cursor: pointer; }
 .person-actions button:hover, .person-delete-confirm button:hover { background: #edf6ea; }
 .person-delete-confirm { flex-wrap: wrap; }
@@ -206,6 +206,16 @@
 .people-empty { padding: 47px 22px; border: 1px solid #e4eee3; border-radius: 17px; background: #fff; box-shadow: 0 12px 32px #274a2c0a; color: #448651; text-align: center; }
 .people-empty h3 { color: #24482f; font: 800 19px Manrope, sans-serif; margin: 13px 0 6px; }
 .people-empty p { color: #78887b; font-size: 14px; margin: 0; }
+.person-plants-row td { background: #f8fbf6; color: #315e3c; }
+.person-plants-row ul { margin: 0; padding-left: 20px; }
+.person-plants-row li + li { margin-top: 6px; }
+.owner-filter { max-width: 320px; margin-bottom: 20px; }
+.plant-owner { color: #52765a; font-size: 13px; margin: 6px 0; }
+.check-history-list { display: grid; gap: 12px; }
+.history-check { padding: 18px 22px; }
+.history-check summary { cursor: pointer; color: #23422e; font-weight: 700; }
+.history-check p, .history-check li { color: #607267; font-size: 14px; line-height: 1.6; }
+.history-check-image { display: block; max-width: 100%; max-height: 320px; width: auto; height: auto; object-fit: contain; border-radius: 10px; margin: 16px 0; }
 
 @media (max-width: 700px) {
   .people-search { max-width: none; }

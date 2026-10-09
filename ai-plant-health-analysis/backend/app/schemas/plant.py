@@ -7,9 +7,11 @@ PlantName = Annotated[str, StringConstraints(min_length=1, max_length=100)]
 PlantType = Annotated[str, StringConstraints(min_length=1, max_length=50)]
 Location = Annotated[str, StringConstraints(max_length=150)]
 Symptom = Annotated[str, StringConstraints(min_length=1, max_length=2000)]
+CareSuggestions = Annotated[list[Annotated[str, StringConstraints(min_length=1, max_length=500)]], Field(min_length=3, max_length=3)]
 
 
 class PlantAnalysisRequest(BaseModel):
+    plant_id: int | None = Field(default=None, gt=0)
     plant_name: PlantName
     plant_type: PlantType
     location: Location | None = None
@@ -31,11 +33,12 @@ class PlantAnalysisRequest(BaseModel):
 class GeminiAnalysis(BaseModel):
     possible_issue: Annotated[str, StringConstraints(min_length=1, max_length=500)]
     explanation: Annotated[str, StringConstraints(min_length=1, max_length=2000)]
-    care_suggestions: Annotated[list[Annotated[str, StringConstraints(min_length=1, max_length=500)]], Field(min_length=3, max_length=3)]
+    care_suggestions: CareSuggestions
     expert_advice: Annotated[str, StringConstraints(min_length=1, max_length=1000)]
 
 
 class PlantAnalysisResponse(GeminiAnalysis):
+    check_id: int | None
     plant_name: str
     plant_type: str
     location: str | None

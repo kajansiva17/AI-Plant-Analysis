@@ -8,9 +8,10 @@ export default function PlantCard({ plant, expanded, deletePending, onView, onEd
         <span className="plant-type-pill">{plant.type}</span>
       </div>
       <h3>{plant.name}</h3>
+      <p className="plant-owner">Owner: {plant.owner_name || 'Unassigned'}</p>
       {plant.location && <p className="plant-location"><MapPin size={15} aria-hidden="true" /> {plant.location}</p>}
       {plant.notes && <p className="plant-notes">{plant.notes}</p>}
-      {expanded && <div className="plant-details"><strong>Plant overview</strong><dl><div><dt>Name</dt><dd>{plant.name}</dd></div><div><dt>Type</dt><dd>{plant.type}</dd></div><div><dt>Location</dt><dd>{plant.location || 'Not provided'}</dd></div><div><dt>Notes</dt><dd>{plant.notes || 'No notes yet'}</dd></div></dl></div>}
+      {expanded && <div className="plant-details"><strong>Plant overview</strong><dl><div><dt>Name</dt><dd>{plant.name}</dd></div><div><dt>Owner</dt><dd>{plant.owner_name || 'Unassigned'}</dd></div><div><dt>Type</dt><dd>{plant.type}</dd></div><div><dt>Location</dt><dd>{plant.location || 'Not provided'}</dd></div><div><dt>Notes</dt><dd>{plant.notes || 'No notes yet'}</dd></div></dl></div>}
       <div className="plant-actions">
         <button type="button" onClick={onView}><Eye size={15} />{expanded ? 'Hide Details' : 'View Plant'}</button>
         <button type="button" onClick={onEdit}><Pencil size={15} />Edit Plant</button>
