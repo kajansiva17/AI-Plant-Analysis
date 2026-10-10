@@ -1,6 +1,7 @@
 import asyncio
 import os
 import ssl
+from typing import Literal
 
 from google import genai
 from google.genai import errors, types
@@ -17,13 +18,21 @@ class AnalysisServiceError(Exception):
         self.category = category
 
 
-def validate_analysis_response(text: str | None) -> GeminiAnalysis:
+class GeminiImageAnalysis(GeminiAnalysis):
+    image_assessment: Literal["plant", "unclear", "not_plant", "possible_mismatch"]
+
+
+def validate_analysis_response(text: str | None, *, image_expected: bool = False) -> GeminiAnalysis:
     if not text:
         raise AnalysisServiceError("invalid_response")
     try:
-        return GeminiAnalysis.model_validate_json(text)
+        schema = GeminiImageAnalysis if image_expected else GeminiAnalysis
+        result = schema.model_validate_json(text)
     except (ValidationError, ValueError) as exc:
         raise AnalysisServiceError("invalid_response") from exc
+    if image_expected and result.image_assessment == "not_plant":
+        raise AnalysisServiceError("unusable_image")
+    return GeminiAnalysis.model_validate(result.model_dump(exclude={"image_assessment"}))
 
 
 async def analyze_plant(
@@ -50,7 +59,8 @@ Location: {location if location else 'Location information was not provided.'}
 Reported Symptoms: {symptom if symptom else 'No written description provided.'}
 
 Provide a short, clear, cautious educational plant health analysis. Include a possible issue, a short explanation, exactly three simple care suggestions, and when expert agricultural advice may be needed.
-Do not claim a guaranteed diagnosis. Do not invent observations or test results. Explain uncertainty where appropriate; multiple causes may produce similar symptoms. Provide safe, practical plant care advice. Avoid hazardous chemicals and exact pesticide dosages. Recommend agricultural expert advice for severe, spreading, or persistent symptoms. Keep the language simple and understandable."""
+Do not claim a guaranteed diagnosis. Do not invent observations or test results. Explain uncertainty where appropriate; multiple causes may produce similar symptoms. Provide safe, practical plant care advice. Avoid hazardous chemicals and exact pesticide dosages. Recommend agricultural expert advice for severe, spreading, or persistent symptoms. Keep the language simple and understandable.
+If an image is provided, set image_assessment to plant, unclear, not_plant, or possible_mismatch. Inspect leaf color, spots, lesions, curling, wilting, holes, fungal-looking growth, pest damage, and stress only where visible. A healthy-looking plant may have no clear issue; do not force a disease. If the image is blurry or too poor to assess, use unclear, explain the limitation, and recommend a clearer image without inventing a disease. If no recognizable plant or relevant plant material is visible, use not_plant and do not invent a diagnosis. If the visible plant seems inconsistent with the selected plant, use possible_mismatch, explain the uncertainty, and ask the user to verify the selected plant. Never assert a species mismatch from an ambiguous image."""
 
     try:
         # On Windows, use the system trust store and a direct connection. The
@@ -67,12 +77,12 @@ Do not claim a guaranteed diagnosis. Do not invent observations or test results.
                     contents=[prompt, types.Part.from_bytes(data=image_bytes, mime_type=image_mime)] if image_bytes else prompt,
                     config=types.GenerateContentConfig(
                         response_mime_type="application/json",
-                        response_schema=GeminiAnalysis,
+                        response_schema=GeminiImageAnalysis if image_bytes else GeminiAnalysis,
                     ),
                 ),
                 timeout=30,
             )
-        return validate_analysis_response(response.text)
+        return validate_analysis_response(response.text, image_expected=bool(image_bytes))
     except AnalysisServiceError:
         raise
     except (asyncio.TimeoutError, TimeoutException) as exc:

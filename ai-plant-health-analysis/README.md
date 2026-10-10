@@ -54,7 +54,7 @@ On macOS or Linux, use `source .venv/bin/activate`. Then:
 pip install -r requirements.txt
 ```
 
-Create `backend/.env` with `GEMINI_API_KEY=your_real_key` and `DATABASE_URL=mysql+pymysql://USER:PASSWORD@localhost:3306/plantation_db?charset=utf8mb4`. URL-encode special characters in the username or password. Keep `.env` private. `GEMINI_MODEL` defaults to `gemini-3.5-flash`. `CORS_ORIGINS` defaults to `http://localhost:5173`.
+Create `backend/.env` with `GEMINI_API_KEY=your_real_key` and `DATABASE_URL=mysql+pymysql://USER:PASSWORD@localhost:3306/plantation_db?charset=utf8mb4`. URL-encode special characters in the username or password. Keep `.env` private. `GEMINI_MODEL` defaults to `gemini-3.5-flash`. `CORS_ORIGINS` defaults to `http://localhost:5173`. `MAX_IMAGE_MB` defaults to 10; if you change it, set `VITE_MAX_IMAGE_MB` to the same value in the frontend environment.
 
 With MySQL running and `plantation_db` already created, apply the schema from `backend`:
 
@@ -81,7 +81,7 @@ npm install
 npm run dev
 ```
 
-Copy `frontend/.env.example` to `frontend/.env` if you need to change the backend address. `VITE_API_BASE_URL` is `http://localhost:8000` for local development. Open `http://localhost:5173`.
+Copy `frontend/.env.example` to `frontend/.env` if you need to change the backend address or image size limit. `VITE_API_BASE_URL` is `http://localhost:8000` for local development. Open `http://localhost:5173`.
 
 ## API
 
@@ -118,7 +118,7 @@ The browser validates the form and sends it to FastAPI through Axios. Pydantic v
 
 People and plants support `GET /api/people`, `POST /api/people`, `GET /api/people/{id}`, `PUT /api/people/{id}`, `DELETE /api/people/{id}` and the same routes under `/api/plants`. `GET /api/people/{id}` includes that person's plants; `GET /api/people/{id}/plants` lists them. New plants require a valid `person_id`; `GET /api/plants?person_id={id}` filters by owner. `GET /api/plants/{id}` includes check history in `checks`, and `GET /api/plants/{id}/checks` lists that history. A person with plants must have those plants reassigned before deletion. Deleting a plant preserves its historical checks as unassigned records.
 
-The Plant Check page sends a saved plant ID and either a problem description, a JPEG/PNG/WebP image (up to 10 MB), or both to `POST /api/plant-checks/analyze` as multipart form data. The backend rejects requests with neither input. Gemini receives only the inputs supplied. The structured result and description are stored in `plant_checks` under that plant ID; an uploaded image is stored in `backend/uploads/` and its filename in the nullable `image_path` column. `GET /api/plant-checks/{id}/image` serves saved check images for history. The existing text-only `POST /api/analyze` endpoint remains available for API compatibility. Historical checks can also be listed, read, updated, or deleted under `/api/plant-checks`.
+The Plant Check page sends a saved plant ID and either a problem description, a JPEG/PNG/WebP image (10 MB by default), or both to `POST /api/plant-checks/analyze` as multipart form data. The backend rejects requests with neither input and decodes images to reject corrupt files before analysis. Gemini receives only the inputs supplied. For images, Gemini also classifies whether recognizable plant material is present; a non-plant result is rejected without saving a check. The structured result and description are stored in `plant_checks` under that plant ID; an uploaded image is stored in `backend/uploads/` and its filename in the nullable `image_path` column. `GET /api/plant-checks/{id}/image` serves saved check images for history. The existing text-only `POST /api/analyze` endpoint remains available for API compatibility. Historical checks can also be listed, read, updated, or deleted under `/api/plant-checks`.
 
 ## Website pages
 

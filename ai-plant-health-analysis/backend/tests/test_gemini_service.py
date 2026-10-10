@@ -64,6 +64,7 @@ def test_gemini_failures_are_classified_without_exposing_details(monkeypatch, ou
 ])
 def test_gemini_receives_the_available_inputs(monkeypatch, symptom, image, expected):
     captured = {}
+    response = {**VALID_ANALYSIS, "image_assessment": "plant"} if image else VALID_ANALYSIS
 
     class FakeAio:
         async def __aenter__(self):
@@ -74,7 +75,7 @@ def test_gemini_receives_the_available_inputs(monkeypatch, symptom, image, expec
 
         async def generate_content(self, **kwargs):
             captured.update(kwargs)
-            return SimpleNamespace(text=json.dumps(VALID_ANALYSIS))
+            return SimpleNamespace(text=json.dumps(response))
 
     monkeypatch.setattr(gemini_service, "gemini_api_key", lambda: "test-key")
     monkeypatch.setattr(gemini_service, "gemini_model", lambda: "test-model")
@@ -84,4 +85,26 @@ def test_gemini_receives_the_available_inputs(monkeypatch, symptom, image, expec
     prompt = contents[0] if isinstance(contents, list) else contents
     assert expected in prompt
     assert isinstance(contents, list) == bool(image)
+    if image:
+        for guidance in ("healthy-looking plant", "blurry", "recognizable plant", "inconsistent with the selected plant"):
+            assert guidance in prompt
     assert result.care_suggestions == VALID_ANALYSIS["care_suggestions"]
+
+
+@pytest.mark.parametrize("assessment,expected", [
+    ("plant", None), ("unclear", None), ("possible_mismatch", None), ("not_plant", "unusable_image"),
+])
+def test_image_assessment_classification(assessment, expected):
+    response = json.dumps({**VALID_ANALYSIS, "image_assessment": assessment})
+    if expected:
+        with pytest.raises(AnalysisServiceError) as error:
+            validate_analysis_response(response, image_expected=True)
+        assert error.value.category == expected
+    else:
+        assert validate_analysis_response(response, image_expected=True).possible_issue == VALID_ANALYSIS["possible_issue"]
+
+
+def test_image_response_requires_assessment():
+    with pytest.raises(AnalysisServiceError) as error:
+        validate_analysis_response(json.dumps(VALID_ANALYSIS), image_expected=True)
+    assert error.value.category == "invalid_response"

@@ -1,8 +1,10 @@
 from unittest.mock import AsyncMock
 import json
+from io import BytesIO
 
 import pytest
 from fastapi.testclient import TestClient
+from PIL import Image
 from sqlalchemy import create_engine, event
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
@@ -23,6 +25,12 @@ ANALYSIS = GeminiAnalysis(
     care_suggestions=["Check soil moisture.", "Water only when needed.", "Watch for changes over several days."],
     expert_advice="Ask a local agricultural expert if symptoms spread or persist.",
 )
+
+
+def image_bytes(format="PNG"):
+    output = BytesIO()
+    Image.new("RGB", (8, 8), color="green").save(output, format=format)
+    return output.getvalue()
 
 
 @pytest.fixture(autouse=True)
@@ -186,7 +194,7 @@ def test_owner_assignment_filtering_and_image_check(mock_gemini):
     assert client.get(f"/api/people/{person_a}").json()["plant_count"] == 2
     assert client.get(f"/api/people/{person_b}").json()["plant_count"] == 1
     assert len(client.get("/api/plants", params={"person_id": person_a}).json()) == 2
-    image = b"\x89PNG\r\n\x1a\nimage bytes"
+    image = image_bytes()
     checked = client.post("/api/plant-checks/analyze", data={"plant_id": rose, "symptom": "Spots"}, files={"image": ("rose.png", image, "image/png")})
     assert checked.status_code == 200
     assert mock_gemini.await_args.args[0] == "Rose"
@@ -239,7 +247,7 @@ def test_image_check_rejects_invalid_links_and_files(mock_gemini):
 def test_optional_image_analysis_modes_are_saved(mode, mock_gemini, temporary_images):
     person = client.post("/api/people", json={"name": "Owner", "email": "owner@example.com"}).json()["id"]
     plant = client.post("/api/plants", json={"name": "Rose", "type": "Flower", "person_id": person}).json()["id"]
-    image = b"\x89PNG\r\n\x1a\nimage bytes"
+    image = image_bytes()
     data = {"plant_id": plant}
     if mode in ("text", "both"):
         data["symptom"] = "  Yellow spots  "
@@ -285,7 +293,70 @@ def test_image_only_gemini_failure_saves_nothing(mock_gemini, temporary_images):
     person = client.post("/api/people", json={"name": "Owner", "email": "owner@example.com"}).json()["id"]
     plant = client.post("/api/plants", json={"name": "Rose", "type": "Flower", "person_id": person}).json()["id"]
     mock_gemini.side_effect = AnalysisServiceError("upstream")
-    response = client.post("/api/plant-checks/analyze", data={"plant_id": plant}, files={"image": ("rose.png", b"\x89PNG\r\n\x1a\nimage", "image/png")})
+    response = client.post("/api/plant-checks/analyze", data={"plant_id": plant}, files={"image": ("rose.png", image_bytes(), "image/png")})
     assert response.status_code == 502
     assert client.get("/api/plant-checks").json() == []
     assert list(image_storage.UPLOAD_DIR.iterdir()) == []
+
+
+def test_non_plant_image_is_not_saved(mock_gemini):
+    person = client.post("/api/people", json={"name": "Owner", "email": "owner@example.com"}).json()["id"]
+    plant = client.post("/api/plants", json={"name": "Rose", "type": "Flower", "person_id": person}).json()["id"]
+    mock_gemini.side_effect = AnalysisServiceError("unusable_image")
+    response = client.post("/api/plant-checks/analyze", data={"plant_id": plant}, files={"image": ("plant.png", image_bytes(), "image/png")})
+    assert response.status_code == 422
+    assert "recognizable plant" in response.text
+    assert client.get("/api/plant-checks").json() == []
+    assert list(image_storage.UPLOAD_DIR.iterdir()) == []
+
+
+@pytest.mark.parametrize("format,mime", [("PNG", "image/png"), ("JPEG", "image/jpeg"), ("WEBP", "image/webp")])
+def test_supported_decoded_image_formats(format, mime, mock_gemini):
+    person = client.post("/api/people", json={"name": "Owner", "email": "owner@example.com"}).json()["id"]
+    plant = client.post("/api/plants", json={"name": "Rose", "type": "Flower", "person_id": person}).json()["id"]
+    content = image_bytes(format)
+    response = client.post("/api/plant-checks/analyze", data={"plant_id": plant}, files={"image": ("plant", content, mime)})
+    assert response.status_code == 200
+    assert mock_gemini.await_args.args[4:] == (content, mime)
+
+
+@pytest.mark.parametrize("filename,content,mime,expected", [
+    ("file.pdf", b"%PDF-1.4", "application/pdf", 415),
+    ("file.txt", b"plant", "text/plain", 415),
+    ("file.zip", b"PK\x03\x04data", "application/zip", 415),
+    ("fake.png", b"\x89PNG\r\n\x1a\ncorrupt", "image/png", 422),
+    ("fake.jpg", b"\xff\xd8\xffcorrupt", "image/jpeg", 422),
+    ("empty.png", b"", "image/png", 422),
+])
+def test_invalid_files_never_reach_gemini(filename, content, mime, expected, mock_gemini):
+    person = client.post("/api/people", json={"name": "Owner", "email": "owner@example.com"}).json()["id"]
+    plant = client.post("/api/plants", json={"name": "Rose", "type": "Flower", "person_id": person}).json()["id"]
+    response = client.post("/api/plant-checks/analyze", data={"plant_id": plant}, files={"image": (filename, content, mime)})
+    assert response.status_code == expected
+    mock_gemini.assert_not_awaited()
+    assert client.get("/api/plant-checks").json() == []
+
+
+def test_image_content_must_match_mime_and_size_setting(mock_gemini, monkeypatch):
+    person = client.post("/api/people", json={"name": "Owner", "email": "owner@example.com"}).json()["id"]
+    plant = client.post("/api/plants", json={"name": "Rose", "type": "Flower", "person_id": person}).json()["id"]
+    response = client.post("/api/plant-checks/analyze", data={"plant_id": plant}, files={"image": ("plant.png", image_bytes("JPEG"), "image/png")})
+    assert response.status_code == 422
+    monkeypatch.setattr("app.routers.plant.max_image_bytes", lambda: 10)
+    response = client.post("/api/plant-checks/analyze", data={"plant_id": plant}, files={"image": ("plant.png", image_bytes(), "image/png")})
+    assert response.status_code == 413
+    mock_gemini.assert_not_awaited()
+
+
+def test_failed_database_commit_removes_saved_image(mock_gemini, test_database, monkeypatch):
+    person = client.post("/api/people", json={"name": "Owner", "email": "owner@example.com"}).json()["id"]
+    plant = client.post("/api/plants", json={"name": "Rose", "type": "Flower", "person_id": person}).json()["id"]
+    def failing_commit(session):
+        raise RuntimeError("database unavailable")
+
+    monkeypatch.setattr(Session, "commit", failing_commit)
+    with pytest.raises(RuntimeError, match="database unavailable"):
+        client.post("/api/plant-checks/analyze", data={"plant_id": plant}, files={"image": ("plant.png", image_bytes(), "image/png")})
+    assert list(image_storage.UPLOAD_DIR.iterdir()) == []
+    with Session(test_database) as db:
+        assert db.query(PlantCheck).count() == 0

@@ -46,7 +46,7 @@ export function getApiError(error) {
   if (!error.response) return 'Could not connect to the analysis service. Check your connection and try again.'
   if (error.response.status === 422) return 'Please check the plant details and try again.'
   if (error.response.status === 409) return 'This record already exists. Please check the details and try again.'
-  if (error.response.status === 413) return 'The image must be 10 MB or smaller.'
+  if (error.response.status === 413) return error.response.data?.detail || 'The image is too large.'
   if (error.response.status === 415) return 'Use a JPEG, PNG, or WebP image.'
   if (error.response.status === 404) return 'This record was not found. Refresh the page and try again.'
   if (error.response.status === 429) return 'Plant analysis is busy. Please try again later.'

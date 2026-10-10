@@ -9,7 +9,13 @@ EXTENSIONS = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp"}
 def save_image(data: bytes, mime_type: str) -> str:
     UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
     filename = f"{uuid4().hex}{EXTENSIONS[mime_type]}"
-    (UPLOAD_DIR / filename).write_bytes(data)
+    path = UPLOAD_DIR / filename
+    try:
+        with path.open("xb") as file:
+            file.write(data)
+    except OSError:
+        path.unlink(missing_ok=True)
+        raise
     return filename
 
 

@@ -6,13 +6,14 @@ import LoadingSpinner from './LoadingSpinner.jsx'
 import { plantTypes } from '../plantTypes.js'
 
 const initialForm = { plant_name: '', plant_type: '', location: '', symptom: '' }
+const maxImageMb = Number(import.meta.env.VITE_MAX_IMAGE_MB || 10)
 
 function validate(form, plantId, image) {
   const errors = {}
   if (!plantId) errors.plant_id = 'Please select a saved plant.'
   if (!image && !form.symptom) errors.input = 'Please upload a plant image or describe your plant problem.'
   if (image && !['image/jpeg', 'image/png', 'image/webp'].includes(image.type)) errors.image = 'Use a JPEG, PNG, or WebP image.'
-  else if (image && image.size > 10 * 1024 * 1024) errors.image = 'The image must be 10 MB or smaller.'
+  else if (image && image.size > maxImageMb * 1024 * 1024) errors.image = `The image must be ${maxImageMb} MB or smaller.`
   if (!form.plant_name) errors.plant_name = 'Please enter a plant name.'
   if (!form.plant_type) errors.plant_type = 'Please select a plant type.'
   if (form.plant_name.length > 100) errors.plant_name = 'Use 100 characters or fewer.'
@@ -29,6 +30,7 @@ export default function PlantAnalysisForm({ initialPlant = null }) {
   const [plants, setPlants] = useState([])
   const [selectedPlantId, setSelectedPlantId] = useState(initialPlant?.id ? String(initialPlant.id) : '')
   const [image, setImage] = useState(null)
+  const [preview, setPreview] = useState(null)
   const [history, setHistory] = useState([])
   const [historyLoading, setHistoryLoading] = useState(false)
   const [plantsLoaded, setPlantsLoaded] = useState(false)
@@ -42,6 +44,13 @@ export default function PlantAnalysisForm({ initialPlant = null }) {
   const [loading, setLoading] = useState(false)
   const [result, setResult] = useState(null)
   const [apiError, setApiError] = useState('')
+
+  useEffect(() => {
+    if (!image) { setPreview(null); return }
+    const url = URL.createObjectURL(image)
+    setPreview(url)
+    return () => URL.revokeObjectURL(url)
+  }, [image])
 
   useEffect(() => {
     let active = true
@@ -87,7 +96,9 @@ export default function PlantAnalysisForm({ initialPlant = null }) {
     try {
       const data = await analyzeSavedPlant(Number(selectedPlantId), trimmed.symptom, image)
       if (!validResponse(data)) throw new Error('INVALID_RESPONSE')
-      setResult(data)
+      setResult({ ...data, symptom: trimmed.symptom, image_url: image && data.check_id ? plantChecksApi.imageUrl(data.check_id) : null })
+      setForm(current => ({ ...current, symptom: '' }))
+      setImage(null)
       plantChecksApi.list(Number(selectedPlantId)).then(setHistory).catch(error => setApiError(getApiError(error)))
     } catch (error) {
       setApiError(error.message === 'INVALID_RESPONSE' ? 'The analysis response was incomplete. Please try again.' : getApiError(error))
@@ -106,7 +117,7 @@ export default function PlantAnalysisForm({ initialPlant = null }) {
           <div className="field"><label htmlFor="plant_type">Plant type <span>*</span></label><select id="plant_type" name="plant_type" value={form.plant_type} disabled aria-invalid={!!errors.plant_type} aria-describedby={errors.plant_type ? 'plant_type_error' : undefined}><option value="">Select a type</option>{plantTypes.map(type => <option key={type}>{type}</option>)}</select><small id="plant_type_error" className="field-error">{errors.plant_type}</small></div>
           <div className="field full"><label htmlFor="location">Location <em>Optional</em></label><input id="location" name="location" placeholder="e.g. Jaffna, Sri Lanka" value={form.location} readOnly aria-invalid={!!errors.location} aria-describedby={errors.location ? 'location_error' : undefined} /><small id="location_error" className="field-error">{errors.location}</small></div>
           <div className="field full"><label htmlFor="symptom">Describe Your Plant Problem <em>Optional</em></label><textarea id="symptom" name="symptom" rows="5" placeholder="Example: My rose plant leaves are turning yellow and developing brown spots. I water the plant every day." value={form.symptom} onChange={change} aria-invalid={!!errors.symptom} aria-describedby={errors.symptom ? 'symptom_error' : undefined} /><small id="symptom_error" className="field-error">{errors.symptom}</small></div>
-          <div className="field full"><label htmlFor="plant-image">Plant image <em>Optional</em></label><input key={selectedPlantId} id="plant-image" type="file" accept="image/jpeg,image/png,image/webp" onChange={event => { setImage(event.target.files?.[0] || null); setErrors(current => ({ ...current, image: '', input: '' })) }} aria-invalid={!!errors.image} /><small className="field-error">{errors.image}</small><small className="field-error">{errors.input}</small></div>
+          <div className="field full"><label htmlFor="plant-image">Plant image <em>Optional</em></label><input key={selectedPlantId} id="plant-image" type="file" accept="image/jpeg,image/png,image/webp" onChange={event => { setImage(event.target.files?.[0] || null); event.target.value = ''; setErrors(current => ({ ...current, image: '', input: '' })) }} aria-invalid={!!errors.image} /><small className="field-error">{errors.image}</small><small className="field-error">{errors.input}</small>{preview && <div className="plant-image-preview"><img src={preview} alt="Selected plant preview" /><button type="button" onClick={() => setImage(null)}>Remove image</button></div>}</div>
         </div>
         <div className="form-footer"><p>* Required fields</p><button type="submit" disabled={loading || plants.length === 0}>{loading ? 'Analyzing Plant...' : 'Analyze Plant'} <span aria-hidden="true">→</span></button></div>
       </form>

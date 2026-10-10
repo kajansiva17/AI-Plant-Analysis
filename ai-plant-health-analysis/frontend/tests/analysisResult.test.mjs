@@ -26,6 +26,10 @@ try {
     assert.ok(html.includes(expected), `Missing rendered text: ${expected}`)
   }
   assert.equal((html.match(/<li/g) || []).length, 3)
+  const imageHtml = renderToStaticMarkup(React.createElement(AnalysisResult, { result: { ...result, image_url: 'http://localhost:8000/api/plant-checks/1/image', symptom: 'Yellow leaves' } }))
+  assert.ok(imageHtml.includes('Plant analyzed in this check'))
+  assert.ok(imageHtml.includes('Your description:'))
+  assert.ok(!html.includes('Plant analyzed in this check'))
   assert.equal(renderToStaticMarkup(React.createElement(AnalysisResult, { result: null })), '')
   const { default: PlantAnalysisForm } = await server.ssrLoadModule('/src/components/PlantAnalysisForm.jsx')
   const formHtml = renderToStaticMarkup(React.createElement(PlantAnalysisForm))

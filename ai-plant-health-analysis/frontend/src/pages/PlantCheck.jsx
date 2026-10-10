@@ -15,7 +15,7 @@ export default function PlantCheck() {
         </div>
       </section>
       <div className="shell page-content">
-        {plant && <p className="prefill-note">Details for <strong>{plant.name}</strong> are filled in. Add symptoms and a plant image below to begin.</p>}
+        {plant && <p className="prefill-note">Details for <strong>{plant.name}</strong> are filled in. Add a description or plant image below to begin.</p>}
         <PlantAnalysisForm key={plant?.id || 'new'} initialPlant={plant} />
       </div>
     </main>

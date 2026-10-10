@@ -19,6 +19,13 @@ def gemini_model() -> str:
     return os.getenv("GEMINI_MODEL", "gemini-3.5-flash").strip()
 
 
+def max_image_bytes() -> int:
+    megabytes = int(os.getenv("MAX_IMAGE_MB", "10"))
+    if megabytes <= 0:
+        raise RuntimeError("MAX_IMAGE_MB must be positive")
+    return megabytes * 1024 * 1024
+
+
 def database_url() -> str:
     url = (dotenv_values(Path(__file__).resolve().parents[1] / ".env").get("DATABASE_URL") or "").strip()
     if not url:
