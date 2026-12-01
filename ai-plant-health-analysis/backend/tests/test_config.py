@@ -45,6 +45,7 @@ def test_verified_database_ssl_from_base64_ca(monkeypatch):
     context = database_connect_args()["ssl"]
     assert context.verify_mode == ssl.CERT_REQUIRED
     assert context.check_hostname is True
+    assert not context.verify_flags & ssl.VERIFY_X509_STRICT
 
 
 def test_unverified_production_ssl_modes_are_rejected(monkeypatch):

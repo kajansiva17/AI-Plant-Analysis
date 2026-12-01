@@ -96,6 +96,10 @@ def database_connect_args() -> dict:
     except (binascii.Error, UnicodeDecodeError, ssl.SSLError) as exc:
         raise RuntimeError("The configured database CA certificate is invalid") from exc
 
+    if ca_path or ca_base64:
+        # Match PyMySQL's compatibility with MySQL-generated certificates on Python 3.13+.
+        # The explicitly supplied CA still has to validate the server's certificate chain.
+        context.verify_flags &= ~ssl.VERIFY_X509_STRICT
     context.verify_mode = ssl.CERT_REQUIRED
     context.check_hostname = mode == "VERIFY_IDENTITY"
     return {"ssl": context}
