@@ -1,7 +1,7 @@
 import os
 from pathlib import Path
 
-from dotenv import dotenv_values, load_dotenv
+from dotenv import load_dotenv
 
 
 load_dotenv(Path(__file__).resolve().parents[1] / ".env")
@@ -27,9 +27,12 @@ def max_image_bytes() -> int:
 
 
 def database_url() -> str:
-    url = (dotenv_values(Path(__file__).resolve().parents[1] / ".env").get("DATABASE_URL") or "").strip()
+    url = os.getenv("DATABASE_URL", "").strip()
+
     if not url:
-        raise RuntimeError("DATABASE_URL is missing from backend/.env")
+        raise RuntimeError("DATABASE_URL is missing")
+
     if not url.startswith("mysql+pymysql://"):
         raise RuntimeError("DATABASE_URL must use the mysql+pymysql driver")
+
     return url
