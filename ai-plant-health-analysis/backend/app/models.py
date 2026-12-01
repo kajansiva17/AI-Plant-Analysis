@@ -1,6 +1,7 @@
 from datetime import datetime, timezone
 
-from sqlalchemy import DateTime, ForeignKey, Index, Integer, JSON, String, Text, UniqueConstraint
+from sqlalchemy import DateTime, ForeignKey, Index, Integer, JSON, LargeBinary, String, Text, UniqueConstraint
+from sqlalchemy.dialects import mysql
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
@@ -53,6 +54,10 @@ class PlantCheck(Base):
     location: Mapped[str | None] = mapped_column(String(150), nullable=True)
     symptom: Mapped[str] = mapped_column(Text, nullable=False)
     image_path: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    image_data: Mapped[bytes | None] = mapped_column(
+        LargeBinary().with_variant(mysql.LONGBLOB, "mysql"), nullable=True, deferred=True
+    )
+    image_mime: Mapped[str | None] = mapped_column(String(50), nullable=True)
     possible_issue: Mapped[str] = mapped_column(String(500), nullable=False)
     explanation: Mapped[str] = mapped_column(Text, nullable=False)
     care_suggestions: Mapped[list[str]] = mapped_column(JSON, nullable=False)

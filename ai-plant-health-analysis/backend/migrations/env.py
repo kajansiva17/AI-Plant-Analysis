@@ -1,9 +1,9 @@
 from logging.config import fileConfig
 
 from alembic import context
-from sqlalchemy import create_engine, pool
+from sqlalchemy import create_engine, pool, text
 
-from app.config import database_url
+from app.config import database_connect_args, database_url
 from app.database import Base
 from app import models  # noqa: F401 - registers models in metadata
 
@@ -21,12 +21,18 @@ def run_migrations_offline():
 
 
 def run_migrations_online():
-    engine = create_engine(database_url(), poolclass=pool.NullPool)
-    with engine.connect() as connection:
-        context.configure(connection=connection, target_metadata=target_metadata)
-        with context.begin_transaction():
-            context.run_migrations()
-    engine.dispose()
+    engine = create_engine(database_url(), connect_args=database_connect_args(), poolclass=pool.NullPool)
+    try:
+        with engine.connect() as connection:
+            selected_database = connection.scalar(text("SELECT DATABASE()"))
+            connection.rollback()
+            if selected_database != engine.url.database:
+                raise RuntimeError("The server selected an unexpected database. Migration stopped.")
+            context.configure(connection=connection, target_metadata=target_metadata)
+            with context.begin_transaction():
+                context.run_migrations()
+    finally:
+        engine.dispose()
 
 
 if context.is_offline_mode():

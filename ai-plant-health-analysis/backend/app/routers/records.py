@@ -1,11 +1,9 @@
 from fastapi import APIRouter, Depends, HTTPException, Response, status
-from fastapi.responses import FileResponse
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
 from app.database import get_db
-from app import image_storage
 from app.models import Person, Plant, PlantCheck
 from app.schemas.records import PersonInput, PersonOutput, PersonDetailsOutput, PlantInput, PlantOutput, PlantCheckInput, PlantCheckOutput, PlantDetailsOutput
 
@@ -137,11 +135,9 @@ def get_plant_check(check_id: int, db: Session = Depends(get_db)):
 @router.get("/plant-checks/{check_id}/image")
 def get_plant_check_image(check_id: int, db: Session = Depends(get_db)):
     check = find_or_404(db, PlantCheck, check_id)
-    path = image_storage.image_file(check.image_path) if check.image_path else None
-    if path is None:
+    if not check.image_path or not check.image_data or not check.image_mime:
         raise HTTPException(status_code=404, detail="Image not found")
-    media_type = {".jpg": "image/jpeg", ".png": "image/png", ".webp": "image/webp"}[path.suffix]
-    return FileResponse(path, media_type=media_type)
+    return Response(content=check.image_data, media_type=check.image_mime)
 
 
 @router.put("/plant-checks/{check_id}", response_model=PlantCheckOutput)
@@ -159,11 +155,6 @@ def update_plant_check(check_id: int, payload: PlantCheckInput, db: Session = De
 @router.delete("/plant-checks/{check_id}", status_code=204)
 def delete_plant_check(check_id: int, db: Session = Depends(get_db)):
     check = find_or_404(db, PlantCheck, check_id)
-    image_path = check.image_path
     db.delete(check)
     db.commit()
-    if image_path:
-        path = image_storage.image_file(image_path)
-        if path:
-            path.unlink(missing_ok=True)
     return Response(status_code=204)

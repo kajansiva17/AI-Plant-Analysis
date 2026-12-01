@@ -114,10 +114,7 @@ async def analyze_and_save(
     if plant is not None:
         image_path = None
         if image_bytes is not None and image_mime is not None:
-            try:
-                image_path = image_storage.save_image(image_bytes, image_mime)
-            except OSError as exc:
-                raise HTTPException(status_code=503, detail="Could not save the plant image. Please try again.") from exc
+            image_path = image_storage.image_name(image_mime)
         check = PlantCheck(
             plant_id=plant.id,
             plant_name=plant_name,
@@ -125,6 +122,8 @@ async def analyze_and_save(
             location=location,
             symptom=symptom,
             image_path=image_path,
+            image_data=image_bytes,
+            image_mime=image_mime,
             **analysis.model_dump(),
         )
         try:
@@ -134,8 +133,6 @@ async def analyze_and_save(
             db.commit()
         except Exception as exc:
             db.rollback()
-            if image_path:
-                (image_storage.UPLOAD_DIR / image_path).unlink(missing_ok=True)
             if isinstance(exc, IntegrityError):
                 raise HTTPException(status_code=409, detail="Plant changed while analysis was running. Please try again.") from exc
             raise

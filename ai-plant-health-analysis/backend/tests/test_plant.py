@@ -10,7 +10,6 @@ from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
 from app.database import Base, get_db
-from app import image_storage
 from app.main import app
 from app.models import Plant, PlantCheck
 from app.schemas.plant import GeminiAnalysis, PlantAnalysisResponse
@@ -54,11 +53,6 @@ def mock_gemini(monkeypatch):
     mock = AsyncMock(return_value=ANALYSIS)
     monkeypatch.setattr("app.routers.plant.analyze_plant", mock)
     return mock
-
-
-@pytest.fixture(autouse=True)
-def temporary_images(monkeypatch, tmp_path):
-    monkeypatch.setattr(image_storage, "UPLOAD_DIR", tmp_path)
 
 
 def test_health():
@@ -244,7 +238,7 @@ def test_image_check_rejects_invalid_links_and_files(mock_gemini):
 
 
 @pytest.mark.parametrize("mode", ["image", "text", "both"])
-def test_optional_image_analysis_modes_are_saved(mode, mock_gemini, temporary_images):
+def test_optional_image_analysis_modes_are_saved(mode, mock_gemini):
     person = client.post("/api/people", json={"name": "Owner", "email": "owner@example.com"}).json()["id"]
     plant = client.post("/api/plants", json={"name": "Rose", "type": "Flower", "person_id": person}).json()["id"]
     image = image_bytes()
@@ -289,14 +283,13 @@ def test_optional_inputs_require_one_present(symptom, mock_gemini):
     assert client.get("/api/plant-checks").json() == []
 
 
-def test_image_only_gemini_failure_saves_nothing(mock_gemini, temporary_images):
+def test_image_only_gemini_failure_saves_nothing(mock_gemini):
     person = client.post("/api/people", json={"name": "Owner", "email": "owner@example.com"}).json()["id"]
     plant = client.post("/api/plants", json={"name": "Rose", "type": "Flower", "person_id": person}).json()["id"]
     mock_gemini.side_effect = AnalysisServiceError("upstream")
     response = client.post("/api/plant-checks/analyze", data={"plant_id": plant}, files={"image": ("rose.png", image_bytes(), "image/png")})
     assert response.status_code == 502
     assert client.get("/api/plant-checks").json() == []
-    assert list(image_storage.UPLOAD_DIR.iterdir()) == []
 
 
 def test_non_plant_image_is_not_saved(mock_gemini):
@@ -307,7 +300,6 @@ def test_non_plant_image_is_not_saved(mock_gemini):
     assert response.status_code == 422
     assert "recognizable plant" in response.text
     assert client.get("/api/plant-checks").json() == []
-    assert list(image_storage.UPLOAD_DIR.iterdir()) == []
 
 
 @pytest.mark.parametrize("format,mime", [("PNG", "image/png"), ("JPEG", "image/jpeg"), ("WEBP", "image/webp")])
@@ -348,7 +340,7 @@ def test_image_content_must_match_mime_and_size_setting(mock_gemini, monkeypatch
     mock_gemini.assert_not_awaited()
 
 
-def test_failed_database_commit_removes_saved_image(mock_gemini, test_database, monkeypatch):
+def test_failed_database_commit_does_not_persist_image(mock_gemini, test_database, monkeypatch):
     person = client.post("/api/people", json={"name": "Owner", "email": "owner@example.com"}).json()["id"]
     plant = client.post("/api/plants", json={"name": "Rose", "type": "Flower", "person_id": person}).json()["id"]
     def failing_commit(session):
@@ -357,6 +349,5 @@ def test_failed_database_commit_removes_saved_image(mock_gemini, test_database, 
     monkeypatch.setattr(Session, "commit", failing_commit)
     with pytest.raises(RuntimeError, match="database unavailable"):
         client.post("/api/plant-checks/analyze", data={"plant_id": plant}, files={"image": ("plant.png", image_bytes(), "image/png")})
-    assert list(image_storage.UPLOAD_DIR.iterdir()) == []
     with Session(test_database) as db:
         assert db.query(PlantCheck).count() == 0

@@ -6,7 +6,7 @@ import LoadingSpinner from './LoadingSpinner.jsx'
 import { plantTypes } from '../plantTypes.js'
 
 const initialForm = { plant_name: '', plant_type: '', location: '', symptom: '' }
-const maxImageMb = Number(import.meta.env.VITE_MAX_IMAGE_MB || 10)
+const maxImageMb = Number(import.meta.env.VITE_MAX_IMAGE_MB || 4)
 
 function validate(form, plantId, image) {
   const errors = {}

@@ -54,16 +54,46 @@ On macOS or Linux, use `source .venv/bin/activate`. Then:
 pip install -r requirements.txt
 ```
 
-Create `backend/.env` with `GEMINI_API_KEY=your_real_key` and `DATABASE_URL=mysql+pymysql://USER:PASSWORD@localhost:3306/plantation_db?charset=utf8mb4`. URL-encode special characters in the username or password. Keep `.env` private. `GEMINI_MODEL` defaults to `gemini-3.5-flash`. `CORS_ORIGINS` defaults to `http://localhost:5173`. `MAX_IMAGE_MB` defaults to 10; if you change it, set `VITE_MAX_IMAGE_MB` to the same value in the frontend environment.
+Copy `backend/.env.example` to `backend/.env` and replace only the private values. The application reads `DATABASE_URL` from the environment and loads `backend/.env` for local development. URL-encode special characters in the username and password. Keep `.env` private; it is ignored by Git.
 
-With MySQL running and `plantation_db` already created, apply the schema from `backend`:
+For local MySQL without TLS, use:
+
+```dotenv
+DATABASE_URL=mysql+pymysql://ai_plant_user:URL_ENCODED_PASSWORD@127.0.0.1:3306/ai_plant_db?charset=utf8mb4
+EXPECTED_DATABASE_NAME=ai_plant_db
+DATABASE_SSL_MODE=DISABLED
+```
+
+For the Railway public TCP proxy from Vercel, use this exact URL shape (do not put SSL switches or a CA value in the URL):
+
+```dotenv
+DATABASE_URL=mysql+pymysql://ai_plant_user:URL_ENCODED_PASSWORD@iriguchi.proxy.rlwy.net:39211/ai_plant_db?charset=utf8mb4
+EXPECTED_DATABASE_NAME=ai_plant_db
+DATABASE_SSL_MODE=VERIFY_CA
+DATABASE_SSL_CA_BASE64=BASE64_OF_RAILWAY_MYSQL_CA_PEM
+```
+
+`VERIFY_CA` requires encryption and validates the server certificate against the supplied CA. Use `VERIFY_IDENTITY` instead when the server certificate contains `iriguchi.proxy.rlwy.net` in its Subject Alternative Names; this additionally verifies the hostname. The code deliberately rejects an unverified `REQUIRED` mode. `DATABASE_SSL_CA` can point to a PEM CA file on a local machine, while `DATABASE_SSL_CA_BASE64` is intended for Vercel, where the PEM contents should be base64-encoded as one environment value. Set only one of those CA variables. If neither is set, the operating system trust store is used.
+
+Obtain the MySQL CA through a trusted administrative channel, such as the Railway MySQL service owner. For MySQL-generated TLS files, this is the public `ca.pem` in the MySQL data directory. Use its absolute path in `DATABASE_SSL_CA` for local verification or encode its contents in `DATABASE_SSL_CA_BASE64` on Vercel. Keep the MySQL account's `REQUIRE SSL` setting. The application requires both encryption and certificate verification when connecting to Railway.
+
+The default CORS allowlist contains `http://localhost:5173` and `https://ai-plant-frontend-blush.vercel.app`. Set `CORS_ORIGINS` explicitly to the same comma-separated values in Vercel. `GEMINI_MODEL` defaults to `gemini-3.5-flash`. `MAX_IMAGE_MB` defaults to 4; keep `VITE_MAX_IMAGE_MB` equal to it.
+
+After verifying the database, authenticated username, and TLS below, apply the schema from `backend`:
 
 ```bash
 alembic upgrade head
 alembic current
 ```
 
-`alembic current` should show `0002_optional_check_image (head)`. To verify the connection without adding records, run `python -c "from app.database import session_factory; from sqlalchemy import text; s=session_factory()(); print(s.execute(text('SELECT DATABASE()')).scalar()); s.close()"` from `backend`; it should print `plantation_db`. Never paste your `.env` or a full database URL into an issue or commit.
+`alembic current` should show `0003_persistent_check_images (head)`. Before upgrading Railway, use a connection with `VERIFY_CA` or `VERIFY_IDENTITY` and run these read-only SQL checks:
+
+```sql
+SELECT DATABASE(), SUBSTRING_INDEX(CURRENT_USER(), '@', 1);
+SHOW SESSION STATUS LIKE 'Ssl_cipher';
+```
+
+Expect `ai_plant_db`, `ai_plant_user`, and a nonempty TLS cipher. Alembic checks the selected database before applying any DDL, and configuration always rejects the separate `railway` database. Keep `.env` and database URLs out of issues, terminal transcripts, screenshots, and commits.
 
 ```bash
 uvicorn app.main:app --reload
@@ -81,7 +111,7 @@ npm install
 npm run dev
 ```
 
-Copy `frontend/.env.example` to `frontend/.env` if you need to change the backend address or image size limit. `VITE_API_BASE_URL` is `http://localhost:8000` for local development. Open `http://localhost:5173`.
+Copy `frontend/.env.example` to `frontend/.env` if you need to change the backend address or image size limit. `VITE_API_BASE_URL` is `http://localhost:8000` for local development. In the Vercel frontend project set `VITE_API_BASE_URL=https://ai-plant-analysis.vercel.app` and `VITE_MAX_IMAGE_MB=4`, then rebuild because Vite embeds these variables at build time. Open `http://localhost:5173` locally.
 
 ## API
 
@@ -118,7 +148,9 @@ The browser validates the form and sends it to FastAPI through Axios. Pydantic v
 
 People and plants support `GET /api/people`, `POST /api/people`, `GET /api/people/{id}`, `PUT /api/people/{id}`, `DELETE /api/people/{id}` and the same routes under `/api/plants`. `GET /api/people/{id}` includes that person's plants; `GET /api/people/{id}/plants` lists them. New plants require a valid `person_id`; `GET /api/plants?person_id={id}` filters by owner. `GET /api/plants/{id}` includes check history in `checks`, and `GET /api/plants/{id}/checks` lists that history. A person with plants must have those plants reassigned before deletion. Deleting a plant preserves its historical checks as unassigned records.
 
-The Plant Check page sends a saved plant ID and either a problem description, a JPEG/PNG/WebP image (10 MB by default), or both to `POST /api/plant-checks/analyze` as multipart form data. The backend rejects requests with neither input and decodes images to reject corrupt files before analysis. Gemini receives only the inputs supplied. For images, Gemini also classifies whether recognizable plant material is present; a non-plant result is rejected without saving a check. The structured result and description are stored in `plant_checks` under that plant ID; an uploaded image is stored in `backend/uploads/` and its filename in the nullable `image_path` column. `GET /api/plant-checks/{id}/image` serves saved check images for history. The existing text-only `POST /api/analyze` endpoint remains available for API compatibility. Historical checks can also be listed, read, updated, or deleted under `/api/plant-checks`.
+The Plant Check page sends a saved plant ID and either a problem description, a JPEG/PNG/WebP image (4 MB by default), or both to `POST /api/plant-checks/analyze` as multipart form data. The backend rejects requests with neither input and decodes images to reject corrupt files before analysis. Gemini receives only the inputs supplied. For images, Gemini also classifies whether recognizable plant material is present; a non-plant result is rejected without saving a check. The structured result, description, and optional image bytes are stored durably in `ai_plant_db`; no request or persistent data is written to the Vercel filesystem. `GET /api/plant-checks/{id}/image` serves saved check images for history. The existing text-only `POST /api/analyze` endpoint remains available for API compatibility. Historical checks can also be listed, read, updated, or deleted under `/api/plant-checks`.
+
+Vercel Functions have a read-only deployment filesystem and only ephemeral `/tmp` scratch space, so `/tmp` must not be used for historical images. The database-backed image migration avoids that problem. The normal Vercel Function request-body limit is 4.5 MB, so the application default is 4 MB to leave multipart overhead. If the Vercel project is explicitly configured for the current larger-body beta, the limit may be raised together in `MAX_IMAGE_MB` and `VITE_MAX_IMAGE_MB`; otherwise leave both at 4.
 
 ## Website pages
 
